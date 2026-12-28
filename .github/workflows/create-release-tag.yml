@@ -39,7 +39,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          # An explicit branch wins; otherwise tag the workflow's ref
+          # An explicit branch wins. Otherwise tag the workflow's ref
           # (the default branch for a manual dispatch).
           ref: ${{ github.event.inputs.branch || github.ref }}
           fetch-depth: 0

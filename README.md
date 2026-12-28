@@ -183,7 +183,7 @@ The F-Droid client normalizes the URL a user types
 Therefore:
 
 - Host the files under `<site-root>/fdroid/repo/` and set
-  `--address https://<site-root>/fdroid/repo`; tell users to enter the short
+  `--address https://<site-root>/fdroid/repo`, tell users to enter the short
   `<site-root>` URL. This is the default layout the tool expects
   (`--repo-dir site/fdroid/repo`).
 - The index's `repo.address` should equal the normalized URL (the client
@@ -277,12 +277,12 @@ vendored binary is current.
 | `summary`                                    | yes      | One-line summary.                                                                 |
 | `description`                                | yes      | Longer description.                                                               |
 | `license`                                    | yes      | SPDX identifier, e.g. `MIT`, `Apache-2.0`, `GPL-3.0-or-later`.                    |
-| `packageName`                                | no       | If set it must equal the APK's package name; otherwise the APK's package is used. |
+| `packageName`                                | no       | If set it must equal the APK's package name. Otherwise the APK's package is used. |
 | `sourceCode`, `issueTracker`, `webSite`      | no       | HTTPS URLs shown on the app page.                                                 |
 | `categories`                                 | no       | e.g. `["Internet"]`, `["Security"]`, `["Development"]`.                           |
 | `authorName`, `authorEmail`, `authorWebSite` | no       | Author information.                                                               |
 | `donate`                                     | no       | Donation URL.                                                                     |
-| `repoName`, `repoDescription`                | no       | Name/description of the repository itself; default to `name` and `summary`.       |
+| `repoName`, `repoDescription`                | no       | Name/description of the repository itself. Default to `name` and `summary`.       |
 
 Unknown JSON fields are rejected (catches typos). See
 [`examples/metadata.example.json`](examples/metadata.example.json).

@@ -61,8 +61,9 @@ asset (or `go install`) for local runs and never commit it.
    If the checksum check fails, stop: do not install, do not overwrite an
    existing vendored binary. Note that `CHECKSUMS.txt` comes from the same
    release as the binary, so this checks integrity, not authenticity
-   against a compromised upstream; pin the expected hash out-of-band for
+   against a compromised upstream. Pin the expected hash out-of-band for
    higher assurance.
+
 3. Install atomically, record the version, verify, and commit:
 
    ```sh
@@ -89,6 +90,7 @@ asset (or `go install`) for local runs and never commit it.
    A binary that will not run, or a `VERSION` that disagrees with
    `version` output, counts as "not current" - repair it via the install
    steps below (re-download and re-verify).
+
 2. If the current version is already the requested/latest one, do nothing.
 3. Otherwise repeat the install steps above with the new version, replacing
    the binary only **after** the checksum verifies, then update `VERSION`,
@@ -192,6 +194,7 @@ In the job that already builds the APK (it has the Android build-tools and the
    and the APK signer SHA-256 from the APK itself, writes `index-v2.json`,
    `entry.json`, `index-v1.json`, `entry.jar`, `index-v1.jar`, the copied APK
    and `icons/<package>.png`, and self-checks the signed JARs.
+
 2. Upload `fdroid-site` (artifact `fdroid-repo`). Skip this for prereleases.
 3. In a `publish-fdroid` job (`needs: [build-android-job, release]`, only for
    stable releases. `permissions: pages: write` + `id-token: write`,
@@ -238,7 +241,7 @@ where the fingerprint comes from, and that the tool binary is vendored under
 
 - Index JARs must be signed by a **single** signer with a single-certificate
   chain and SHA-256 digests (the tool handles this via `apksigner` v1-only
-  signing; do not replace it with a stock `jar cf` + arbitrary signing setup).
+  signing. Do not replace it with a stock `jar cf` + arbitrary signing setup).
 - The APK signer must stay the same across updates (Android and the client
   enforce it). A debug-signed APK is accepted by the client. The index records
   the actual signer.

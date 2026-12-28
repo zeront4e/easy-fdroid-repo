@@ -16,8 +16,8 @@ name: Release
 on:
   push:
     tags:
-      - '[0-9]*'
-      - 'v[0-9]*'
+      - "[0-9]*"
+      - "v[0-9]*"
   # Manual trigger: (re)run the full release for a specific tag. This is also
   # how you recover a tag that was pushed before this workflow existed or
   # while it was invalid - GitHub only reads the workflow at the tagged
@@ -36,7 +36,7 @@ on:
 # now resolves to and keep the "# vX" suffix as the human-readable label. The
 # same SHAs are used by the other workflows in this repository.
 
-# Least privilege: build jobs only read the repository; write scopes are
+# Least privilege: build jobs only read the repository. Write scopes are
 # granted per job below.
 permissions:
   contents: read
@@ -65,7 +65,7 @@ jobs:
           case "$TAG" in
             *$'\n'*|*' '*|*$'\t'*|'') echo "::error::invalid tag name"; exit 1 ;;
           esac
-          # A tag may or may not carry a leading 'v'; the version never does.
+          # A tag may or may not carry a leading 'v'. The version never does.
           VERSION="${TAG#v}"
           if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.+-]+)?$'; then
             echo "::error::'${TAG}' is not a semantic version (MAJOR.MINOR.PATCH). No release will be created."

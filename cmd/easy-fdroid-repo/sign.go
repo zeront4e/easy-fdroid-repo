@@ -284,7 +284,7 @@ func checkJarDigests(jarPath, entry string, data []byte) error {
 
 // manifestSection is one section of a JAR manifest or signature file.
 // Raw holds the exact bytes of the section in the original file, including
-// the trailing blank line that terminates it (when present); it is the
+// the trailing blank line that terminates it (when present). It is the
 // byte range the .SF per-entry digest is computed over. Attrs maps
 // upper-cased attribute names to unfolded values.
 type manifestSection struct {
@@ -464,7 +464,7 @@ func verifySFSections(jarPath, innerName string, sfData, manifest []byte, manife
 	main := sections[0]
 
 	// Real signers (apksigner, jarsigner) record the manifest digest in
-	// the main section as SHA-256-Digest-Manifest; a plain SHA-256-Digest
+	// the main section as SHA-256-Digest-Manifest. A plain SHA-256-Digest
 	// in the main section is the same digest over the whole MANIFEST.MF
 	// from other signers. SHA-256-Digest-Manifest-Main-Attributes covers
 	// only the main attributes, so it must not be accepted here.
@@ -887,7 +887,7 @@ func verifyPKCS7Signature(block, sfData []byte) error {
 	}
 
 	// A detached signature (the JAR norm, produced by apksigner and
-	// jarsigner) has no [0] content here; the .SF bytes are verified
+	// jarsigner) has no [0] content here. The .SF bytes are verified
 	// through the signed attributes in verifySignerInfo instead. Only
 	// reject a malformed or mismatched encapsulated form.
 	if len(encap) > 1 {
