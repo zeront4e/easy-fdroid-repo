@@ -13,7 +13,6 @@ Workflows:
   manual *Run workflow* with a required `tag` input (the recovery path when
   GitHub drops the tag event). Builds the Linux amd64 + arm64 binaries and
   opens the GitHub release. No secrets and no Pages deployment are needed.
-* `ci.yml` - vet, test and cross-build on every push and pull request.
 
 ## Repository settings (one-time)
 

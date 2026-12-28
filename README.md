@@ -29,7 +29,7 @@ or a JDK on PATH for the `apksigner` launcher script).
 | `scripts/package-skill.sh`       | packages `skill/` as the downloadable release archives                                |
 | `examples/metadata.example.json` | metadata file template                                                                |
 | `skill/`                         | an agent skill ([SKILL.md](skill/SKILL.md)) that integrates the tool into any project |
-| `.github/workflows/`             | `create-release-tag.yml`, `release.yml`, `ci.yml`                                     |
+| `.github/workflows/`             | `create-release-tag.yml`, `release.yml`                                               |
 
 ## Build / install
 
