@@ -1,0 +1,174 @@
+name: Release
+
+# Runs whenever a version tag is pushed (created by the "Create release tag"
+# workflow, or any tag of the form N.N.N / vN.N.N). Builds the Linux amd64
+# and arm64 binaries, then opens a GitHub release with all the commits since
+# the previous release. The tool is pure Go, so the build needs no Android
+# SDK, GUI libraries or signing secrets.
+#
+# Consumers do not download this release at build time: the agent skill
+# (skill/) downloads a release binary once, verifies its checksum and
+# commits it into the consuming repository, so consumer CI stays hermetic.
+# The same release also carries the skill itself as
+# fdroid-repo-skill-<version>.tar.gz / .zip, for direct download and for
+# scripts/install-skill.sh --version. See the README for both procedures.
+
+on:
+  push:
+    tags:
+      - '[0-9]*'
+      - 'v[0-9]*'
+  # Manual trigger: (re)run the full release for a specific tag. This is also
+  # how you recover a tag that was pushed before this workflow existed or
+  # while it was invalid - GitHub only reads the workflow at the tagged
+  # commit, so a later fix on main does not re-trigger an already-pushed tag.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The tag to build and release, e.g. 1.0.0"
+        required: true
+        type: string
+
+# Every third-party action in this file is pinned to the full commit SHA its
+# version tag resolves to (checked with `git ls-remote` on the action's
+# repository), so a re-pointed tag on the action's side cannot change what a
+# release runs. To upgrade an action, replace the SHA with the commit the tag
+# now resolves to and keep the "# vX" suffix as the human-readable label. The
+# same SHAs are used by the other workflows in this repository.
+
+# Least privilege: build jobs only read the repository; write scopes are
+# granted per job below.
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Resolve version from tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - name: Resolve
+        id: v
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # A manual dispatch names an explicit tag; a tag push carries it in
+          # github.ref_name. Values arrive via env so shell metacharacters in
+          # a tag or dispatch input are never interpreted as shell code.
+          TAG="$INPUT_TAG"
+          [ -n "$TAG" ] || TAG="$REF_NAME"
+          case "$TAG" in
+            *$'\n'*|*' '*|*$'\t'*|'') echo "::error::invalid tag name"; exit 1 ;;
+          esac
+          # A tag may or may not carry a leading 'v'; the version never does.
+          VERSION="${TAG#v}"
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.+-]+)?$'; then
+            echo "::error::'${TAG}' is not a semantic version (MAJOR.MINOR.PATCH). No release will be created."
+            exit 1
+          fi
+          # A version with a -suffix (e.g. 1.0.0-beta.1) is a pre-release.
+          if printf '%s' "$VERSION" | grep -q '\-'; then PR=1; else PR=0; fi
+          printf 'tag=%s\n' "$TAG" >> "$GITHUB_OUTPUT"
+          printf 'version=%s\n' "$VERSION" >> "$GITHUB_OUTPUT"
+          printf 'prerelease=%s\n' "$PR" >> "$GITHUB_OUTPUT"
+          echo "Tag '${TAG}' -> version '${VERSION}' (prerelease: ${PR})"
+
+  build:
+    name: Build Linux (amd64 + arm64)
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      resolved_tag: ${{ steps.checkout-tag.outputs.resolved_tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      # The tag may be spelled with or without a leading 'v', and a manual
+      # dispatch names it explicitly, so resolve the actual tag ref instead
+      # of checking out the input verbatim.
+      - name: Checkout requested tag
+        id: checkout-tag
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet --tags origin
+          for candidate in "$TAG" "v$VERSION" "$VERSION"; do
+            if git rev-parse -q --verify "refs/tags/${candidate}" >/dev/null; then
+              git checkout --quiet "refs/tags/${candidate}"
+              printf 'resolved_tag=%s\n' "$candidate" >> "$GITHUB_OUTPUT"
+              echo "Checked out tag '${candidate}'"
+              exit 0
+            fi
+          done
+          echo "::error::tag '${TAG}' (or v${VERSION} / ${VERSION}) not found"
+          exit 1
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+
+      # Pure-Go checks: the vet and unit tests must pass before artifacts
+      # are produced.
+      - name: Vet and test
+        run: |
+          go vet ./...
+          go test -race ./...
+
+      - name: Build
+        run: ./build/build.sh --version "${{ needs.version.outputs.version }}" --arch both
+
+      # Package the agent skill (appends its SHA-256 lines to dist/CHECKSUMS.txt).
+      - name: Package skill
+        run: ./scripts/package-skill.sh --version "${{ needs.version.outputs.version }}" --out dist
+
+      - name: Show artifacts
+        run: ls -lh dist/
+
+      - name: Upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: easy-fdroid-repo
+          path: dist
+          if-no-files-found: error
+
+  release:
+    name: Create GitHub release
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: easy-fdroid-repo
+          path: .
+
+      - name: Publish release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ needs.build.outputs.resolved_tag }}
+          name: easy-fdroid-repo ${{ needs.version.outputs.version }}
+          # Auto-generate the notes from every commit since the previous
+          # release (all commits on the first release).
+          generate_release_notes: true
+          prerelease: ${{ needs.version.outputs.prerelease == '1' }}
+          draft: false
+          files: |
+            easy-fdroid-repo-linux-amd64
+            easy-fdroid-repo-linux-arm64
+            fdroid-repo-skill-*.tar.gz
+            fdroid-repo-skill-*.zip
+            CHECKSUMS.txt
