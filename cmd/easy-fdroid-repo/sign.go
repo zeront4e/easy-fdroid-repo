@@ -69,7 +69,7 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 	}
 
 	tmpName := tmp.Name()
-	
+
 	cleanup := func() { _ = os.Remove(tmpName) }
 
 	if _, err := tmp.Write(data); err != nil {
@@ -198,7 +198,7 @@ func writeUnsignedJar(jarPath, innerName string, data []byte) error {
 	}
 
 	w, err := zw.CreateHeader(header)
-	
+
 	if err != nil {
 		return err
 	}
@@ -241,15 +241,15 @@ func signJar(apksigner, jarPath, keyPath, certPath string) error {
 
 func readJarEntry(f *zip.File) ([]byte, error) {
 	rc, err := f.Open()
-	
+
 	if err != nil {
 		return nil, err
 	}
 
 	data, readErr := io.ReadAll(rc)
-	
+
 	closeErr := rc.Close()
-	
+
 	if readErr != nil {
 		return nil, readErr
 	}
@@ -261,7 +261,7 @@ func readJarEntry(f *zip.File) ([]byte, error) {
 // SHA-256 digest in the given MANIFEST.MF or .SF content.
 func checkJarDigests(jarPath, entry string, data []byte) error {
 	sawSHA256 := false
-	
+
 	for _, line := range strings.Split(string(data), "\n") {
 		upper := strings.ToUpper(strings.TrimSuffix(line, "\r"))
 
@@ -462,33 +462,42 @@ func verifySFSections(jarPath, innerName string, sfData, manifest []byte, manife
 	}
 
 	main := sections[0]
-	
-	want, ok := main.Attrs["SHA-256-DIGEST"]
-	
+
+	// Real signers (apksigner, jarsigner) record the manifest digest in
+	// the main section as SHA-256-Digest-Manifest; a plain SHA-256-Digest
+	// in the main section is the same digest over the whole MANIFEST.MF
+	// from other signers. SHA-256-Digest-Manifest-Main-Attributes covers
+	// only the main attributes, so it must not be accepted here.
+	want, ok := main.Attrs["SHA-256-DIGEST-MANIFEST"]
+
+	if !ok {
+		want, ok = main.Attrs["SHA-256-DIGEST"]
+	}
+
 	if !ok {
 		return fmt.Errorf("%s: META-INF/*.SF: no SHA-256-Digest for the manifest", jarPath)
 	}
 
 	digest, err := decodeDigestValue(want)
-	
+
 	if err != nil {
 		return fmt.Errorf("%s: META-INF/*.SF: %s", jarPath, err)
 	}
 
 	sum := sha256.Sum256(manifest)
-	
+
 	if !bytes.Equal(digest, sum[:]) {
 		return fmt.Errorf("%s: META-INF/*.SF: SHA-256-Digest does not match META-INF/MANIFEST.MF", jarPath)
 	}
 
 	byName := map[string][]byte{}
-	
+
 	for _, sec := range manifestSections[1:] {
 		byName[sec.Attrs["NAME"]] = sec.Raw
 	}
 
 	seen := map[string]bool{}
-	
+
 	for _, sec := range sections[1:] {
 		name := sec.Attrs["NAME"]
 
@@ -501,27 +510,27 @@ func verifySFSections(jarPath, innerName string, sfData, manifest []byte, manife
 		}
 
 		seen[name] = true
-		
+
 		raw, ok := byName[name]
-		
+
 		if !ok {
 			return fmt.Errorf("%s: META-INF/*.SF: section for %s, which has no manifest section", jarPath, name)
 		}
 
 		want, ok := sec.Attrs["SHA-256-DIGEST"]
-		
+
 		if !ok {
 			return fmt.Errorf("%s: META-INF/*.SF: no SHA-256-Digest for %s", jarPath, name)
 		}
 
 		digest, err := decodeDigestValue(want)
-		
+
 		if err != nil {
 			return fmt.Errorf("%s: META-INF/*.SF: %s", jarPath, err)
 		}
 
 		sum := sha256.Sum256(raw)
-		
+
 		if !bytes.Equal(digest, sum[:]) {
 			return fmt.Errorf("%s: META-INF/*.SF: SHA-256-Digest for %s does not match its manifest section", jarPath, name)
 		}
@@ -556,11 +565,11 @@ func verifySignedJar(jarPath, innerName string, want []byte) error {
 	defer zr.Close()
 
 	entries := map[string][]byte{}
-	
+
 	var manifest, sfData, blockData []byte
-	
+
 	var blockName string
-	
+
 	sfCount, blockCount, manifestCount := 0, 0, 0
 
 	for _, f := range zr.File {
@@ -577,9 +586,9 @@ func verifySignedJar(jarPath, innerName string, want []byte) error {
 		}
 
 		entries[name] = data
-		
+
 		upper := strings.ToUpper(name)
-		
+
 		switch {
 		case upper == "META-INF/MANIFEST.MF":
 			manifestCount++
@@ -621,7 +630,7 @@ func verifySignedJar(jarPath, innerName string, want []byte) error {
 	}
 
 	sections, err := verifyManifestSections(jarPath, manifest, entries)
-	
+
 	if err != nil {
 		return err
 	}
@@ -653,11 +662,11 @@ func parseDER(data []byte) (derNode, []byte, error) {
 	}
 
 	b0 := data[0]
-	
+
 	node := derNode{Class: int(b0 >> 6), Constructed: b0&0x20 != 0, Tag: int(b0 & 0x1f)}
-	
+
 	idx := 1
-	
+
 	if node.Tag == 0x1f {
 		tag := 0
 
@@ -712,13 +721,13 @@ func parseDER(data []byte) (derNode, []byte, error) {
 
 	node.Content = data[idx : idx+length]
 	node.Full = data[:idx+length]
-	
+
 	return node, data[idx+length:], nil
 }
 
 func parseDERAll(data []byte) ([]derNode, error) {
 	var out []derNode
-	
+
 	for len(data) > 0 {
 		node, rest, err := parseDER(data)
 
@@ -727,7 +736,7 @@ func parseDERAll(data []byte) ([]derNode, error) {
 		}
 
 		out = append(out, node)
-		
+
 		data = rest
 	}
 
@@ -826,10 +835,12 @@ func algorithmOID(node derNode) (asn1.ObjectIdentifier, error) {
 }
 
 // verifyPKCS7Signature verifies a JAR signature block (PKCS#7 SignedData
-// whose encapsulated content is the .SF file) using only the standard
-// library. It requires exactly one certificate and one signer, a SHA-256
-// digest, signed attributes binding the .SF digest, and a valid RSA
-// PKCS#1 v1.5 or ECDSA signature over those attributes.
+// over the .SF file) using only the standard library. JAR signing is
+// detached: the SignedData carries no encapsulated content and the .SF
+// bytes are bound via the signed attributes instead (or signed directly
+// when the SignerInfo has no signed attributes, as apksigner produces).
+// It requires exactly one certificate and one signer, a SHA-256 digest,
+// and a valid RSA PKCS#1 v1.5 or ECDSA signature.
 func verifyPKCS7Signature(block, sfData []byte) error {
 	top, rest, err := parseDER(block)
 
@@ -838,7 +849,7 @@ func verifyPKCS7Signature(block, sfData []byte) error {
 	}
 
 	kids, err := derChildren(top)
-	
+
 	if err != nil || len(kids) != 2 {
 		return fmt.Errorf("malformed PKCS#7 ContentInfo")
 	}
@@ -852,13 +863,13 @@ func verifyPKCS7Signature(block, sfData []byte) error {
 	}
 
 	inner, err := parseDERAll(kids[1].Content)
-	
+
 	if err != nil || len(inner) != 1 || inner[0].Class != 0 || inner[0].Tag != 16 {
 		return fmt.Errorf("malformed SignedData")
 	}
 
 	sd, err := derChildren(inner[0])
-	
+
 	if err != nil || len(sd) < 4 {
 		return fmt.Errorf("malformed SignedData")
 	}
@@ -866,7 +877,7 @@ func verifyPKCS7Signature(block, sfData []byte) error {
 	// sd[0] version, sd[1] digestAlgorithms, sd[2] encapContentInfo,
 	// then optional [0] certificates / [1] crls, then signerInfos.
 	encap, err := derChildren(sd[2])
-	
+
 	if err != nil || len(encap) < 1 {
 		return fmt.Errorf("malformed encapsulated content")
 	}
@@ -875,24 +886,30 @@ func verifyPKCS7Signature(block, sfData []byte) error {
 		return fmt.Errorf("encapsulated content type is not data")
 	}
 
-	if len(encap) != 2 || encap[1].Class != 2 || encap[1].Tag != 0 {
-		return fmt.Errorf("encapsulated content is missing (detached signatures are not JAR signatures)")
-	}
+	// A detached signature (the JAR norm, produced by apksigner and
+	// jarsigner) has no [0] content here; the .SF bytes are verified
+	// through the signed attributes in verifySignerInfo instead. Only
+	// reject a malformed or mismatched encapsulated form.
+	if len(encap) > 1 {
+		if len(encap) != 2 || encap[1].Class != 2 || encap[1].Tag != 0 {
+			return fmt.Errorf("malformed encapsulated content")
+		}
 
-	encapKids, err := parseDERAll(encap[1].Content)
-	
-	if err != nil || len(encapKids) != 1 || encapKids[0].Class != 0 || encapKids[0].Tag != 4 {
-		return fmt.Errorf("encapsulated content is not an OCTET STRING")
-	}
+		encapKids, err := parseDERAll(encap[1].Content)
 
-	if !bytes.Equal(encapKids[0].Content, sfData) {
-		return fmt.Errorf("encapsulated content does not match the .SF file")
+		if err != nil || len(encapKids) != 1 || encapKids[0].Class != 0 || encapKids[0].Tag != 4 {
+			return fmt.Errorf("encapsulated content is not an OCTET STRING")
+		}
+
+		if !bytes.Equal(encapKids[0].Content, sfData) {
+			return fmt.Errorf("encapsulated content does not match the .SF file")
+		}
 	}
 
 	var cert *x509.Certificate
-	
+
 	signerInfos := sd[len(sd)-1]
-	
+
 	for _, n := range sd[3 : len(sd)-1] {
 		if n.Class == 2 && n.Tag == 0 {
 			certKids, err := parseDERAll(n.Content)
@@ -914,7 +931,7 @@ func verifyPKCS7Signature(block, sfData []byte) error {
 			}
 
 			parsed, err := x509.ParseCertificate(certKids[0].Full)
-			
+
 			if err != nil {
 				return fmt.Errorf("unparsable certificate: %w", err)
 			}
@@ -952,39 +969,37 @@ func verifySignerInfo(node derNode, cert *x509.Certificate, sfData []byte) error
 	}
 
 	pos := 0
-	
+
 	if kids[pos].Class != 0 || kids[pos].Tag != 2 {
 		return fmt.Errorf("SignerInfo is missing its version")
 	}
 
 	pos++
-	
+
 	sid := kids[pos]
-	
+
 	pos++
-	
+
 	digestOID, err := algorithmOID(kids[pos])
-	
+
 	if err != nil {
 		return err
 	}
 
 	pos++
-	
+
 	if !digestOID.Equal(oidSHA256) {
 		return fmt.Errorf("signer digest algorithm is not SHA-256")
 	}
 
+	// Signed attributes are optional in CMS: apksigner signs JAR
+	// signature blocks without them, signing the .SF bytes directly.
 	var signedAttrs *derNode
-	
+
 	if pos < len(kids) && kids[pos].Class == 2 && kids[pos].Tag == 0 {
 		signedAttrs = &kids[pos]
 
 		pos++
-	}
-
-	if signedAttrs == nil {
-		return fmt.Errorf("SignerInfo has no signed attributes")
 	}
 
 	sigOID, err := algorithmOID(kids[pos])
@@ -1002,7 +1017,7 @@ func verifySignerInfo(node derNode, cert *x509.Certificate, sfData []byte) error
 	signature := kids[pos].Content
 
 	pos++
-	
+
 	if pos < len(kids) {
 		if pos+1 != len(kids) || kids[pos].Class != 2 || kids[pos].Tag != 1 {
 			return fmt.Errorf("malformed SignerInfo trailer")
@@ -1033,67 +1048,75 @@ func verifySignerInfo(node derNode, cert *x509.Certificate, sfData []byte) error
 		return fmt.Errorf("unsupported signer identifier")
 	}
 
-	attrNodes, err := parseDERAll(signedAttrs.Content)
+	// The bytes the signature covers: the DER re-encoding of the signed
+	// attributes when present, or the .SF file itself when they are not.
+	var signedBytes []byte
 
-	if err != nil {
-		return fmt.Errorf("malformed signed attributes")
-	}
-
-	var contentTypeCount, digestCount int
-
-	sfSum := sha256.Sum256(sfData)
-
-	for _, attr := range attrNodes {
-		parts, err := derChildren(attr)
-
-		if err != nil || len(parts) != 2 || parts[1].Class != 0 || parts[1].Tag != 17 {
-			return fmt.Errorf("malformed signed attribute")
-		}
-
-		attrOID, err := decodeOID(parts[0].Content)
+	if signedAttrs != nil {
+		attrNodes, err := parseDERAll(signedAttrs.Content)
 
 		if err != nil {
-			return err
+			return fmt.Errorf("malformed signed attributes")
 		}
 
-		values, err := derChildren(parts[1])
+		var contentTypeCount, digestCount int
 
-		if err != nil || len(values) != 1 {
-			return fmt.Errorf("signed attribute %v must have exactly one value", attrOID)
+		sfSum := sha256.Sum256(sfData)
+
+		for _, attr := range attrNodes {
+			parts, err := derChildren(attr)
+
+			if err != nil || len(parts) != 2 || parts[1].Class != 0 || parts[1].Tag != 17 {
+				return fmt.Errorf("malformed signed attribute")
+			}
+
+			attrOID, err := decodeOID(parts[0].Content)
+
+			if err != nil {
+				return err
+			}
+
+			values, err := derChildren(parts[1])
+
+			if err != nil || len(values) != 1 {
+				return fmt.Errorf("signed attribute %v must have exactly one value", attrOID)
+			}
+
+			switch {
+			case attrOID.Equal(oidContentTypeAttr):
+				contentTypeCount++
+
+				if values[0].Class != 0 || values[0].Tag != 6 {
+					return fmt.Errorf("contentType attribute is not an OID")
+				}
+
+				if oid, err := decodeOID(values[0].Content); err != nil || !oid.Equal(oidSignedData) {
+					return fmt.Errorf("contentType attribute is not signedData")
+				}
+			case attrOID.Equal(oidMessageDigestAttr):
+				digestCount++
+
+				if values[0].Class != 0 || values[0].Tag != 4 {
+					return fmt.Errorf("messageDigest attribute is not an OCTET STRING")
+				}
+
+				if !bytes.Equal(values[0].Content, sfSum[:]) {
+					return fmt.Errorf("messageDigest does not match the .SF file")
+				}
+			}
 		}
 
-		switch {
-		case attrOID.Equal(oidContentTypeAttr):
-			contentTypeCount++
-
-			if values[0].Class != 0 || values[0].Tag != 6 {
-				return fmt.Errorf("contentType attribute is not an OID")
-			}
-
-			if oid, err := decodeOID(values[0].Content); err != nil || !oid.Equal(oidSignedData) {
-				return fmt.Errorf("contentType attribute is not signedData")
-			}
-		case attrOID.Equal(oidMessageDigestAttr):
-			digestCount++
-
-			if values[0].Class != 0 || values[0].Tag != 4 {
-				return fmt.Errorf("messageDigest attribute is not an OCTET STRING")
-			}
-
-			if !bytes.Equal(values[0].Content, sfSum[:]) {
-				return fmt.Errorf("messageDigest does not match the .SF file")
-			}
+		if contentTypeCount != 1 || digestCount != 1 {
+			return fmt.Errorf("signed attributes must contain exactly one contentType and one messageDigest")
 		}
+
+		signedBytes = append([]byte{0x31}, encodeDERLength(len(signedAttrs.Content))...)
+		signedBytes = append(signedBytes, signedAttrs.Content...)
+	} else {
+		signedBytes = sfData
 	}
 
-	if contentTypeCount != 1 || digestCount != 1 {
-		return fmt.Errorf("signed attributes must contain exactly one contentType and one messageDigest")
-	}
-
-	attrsDER := append([]byte{0x31}, encodeDERLength(len(signedAttrs.Content))...)
-	attrsDER = append(attrsDER, signedAttrs.Content...)
-
-	attrsSum := sha256.Sum256(attrsDER)
+	signedSum := sha256.Sum256(signedBytes)
 
 	switch {
 	case sigOID.Equal(oidRSAEncryption) || sigOID.Equal(oidSHA256WithRSA):
@@ -1103,7 +1126,7 @@ func verifySignerInfo(node derNode, cert *x509.Certificate, sfData []byte) error
 			return fmt.Errorf("certificate key is not RSA for an RSA signature")
 		}
 
-		if err := rsa.VerifyPKCS1v15(pub, crypto.SHA256, attrsSum[:], signature); err != nil {
+		if err := rsa.VerifyPKCS1v15(pub, crypto.SHA256, signedSum[:], signature); err != nil {
 			return fmt.Errorf("RSA signature verification failed: %w", err)
 		}
 	case sigOID.Equal(oidECDSAWithSHA256):
@@ -1126,14 +1149,14 @@ func verifySignerInfo(node derNode, cert *x509.Certificate, sfData []byte) error
 		}
 
 		r, err1 := decodeInteger(parts[0].Content)
-		
+
 		s, err2 := decodeInteger(parts[1].Content)
-		
+
 		if err1 != nil || err2 != nil {
 			return fmt.Errorf("malformed ECDSA signature integers")
 		}
 
-		if !ecdsa.Verify(pub, attrsSum[:], r, s) {
+		if !ecdsa.Verify(pub, signedSum[:], r, s) {
 			return fmt.Errorf("ECDSA signature verification failed")
 		}
 	default:
